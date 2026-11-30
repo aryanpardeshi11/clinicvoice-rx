@@ -2,8 +2,8 @@ import { INDIAN_DRUG_GLOSSARY } from './drugGlossary.js';
 import { parseConsultationTranscript, applyVoiceEditToRx } from './clinicalParser.js';
 
 const GLOSSARY_NAMES = INDIAN_DRUG_GLOSSARY.map(
-  (d) => `${d.form}. ${d.canonical} (${d.generic}; valid strengths: ${d.validStrengths.join(', ')}; requireExplicitStrength: ${d.requireExplicitStrength})`
-).join('\n- ');
+  (d) => `${d.form}. ${d.canonical} (${d.validStrengths.join('/')}${d.requireExplicitStrength ? ', requireExplicit' : ''})`
+).join('; ');
 
 function normalizeMedicine(m, idx) {
   const name = (m?.name || '').trim();
@@ -46,30 +46,35 @@ function normalizeMedicine(m, idx) {
 }
 
 async function callGeminiJSON(prompt, apiKey) {
-  const models = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash'];
+  const models = ['gemini-3.1-flash-lite', 'gemini-3.5-flash'];
   let lastError = null;
 
   for (const model of models) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
-        }),
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          signal: AbortSignal.timeout(3800),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+          }),
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!rawJson) throw new Error(`Empty response from ${model}`);
+        return JSON.parse(rawJson);
       }
-    );
-    if (res.ok) {
-      const data = await res.json();
-      const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!rawJson) throw new Error(`Empty response from ${model}`);
-      return JSON.parse(rawJson);
+      const errBody = await res.text().catch(() => '');
+      lastError = new Error(`${model} HTTP ${res.status}: ${errBody.slice(0, 160)}`);
+      if (![404, 429, 503].includes(res.status)) break;
+    } catch (err) {
+      lastError = err;
     }
-    const errBody = await res.text().catch(() => '');
-    lastError = new Error(`${model} HTTP ${res.status}: ${errBody.slice(0, 160)}`);
-    if (![404, 429, 503].includes(res.status)) break;
   }
 
   throw lastError || new Error('Gemini request failed');
