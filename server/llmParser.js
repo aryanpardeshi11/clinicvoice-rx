@@ -46,25 +46,33 @@ function normalizeMedicine(m, idx) {
 }
 
 async function callGeminiJSON(prompt, apiKey) {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
-      }),
+  const models = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash'];
+  let lastError = null;
+
+  for (const model of models) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+        }),
+      }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawJson) throw new Error(`Empty response from ${model}`);
+      return JSON.parse(rawJson);
     }
-  );
-  if (!res.ok) {
     const errBody = await res.text().catch(() => '');
-    throw new Error(`Gemini API HTTP ${res.status}: ${errBody.slice(0, 160)}`);
+    lastError = new Error(`${model} HTTP ${res.status}: ${errBody.slice(0, 160)}`);
+    if (![404, 429, 503].includes(res.status)) break;
   }
-  const data = await res.json();
-  const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!rawJson) throw new Error('Empty Gemini response');
-  return JSON.parse(rawJson);
+
+  throw lastError || new Error('Gemini request failed');
 }
 
 /**

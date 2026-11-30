@@ -125,7 +125,7 @@ function extractSymptomsAndDiagnosis(text) {
 
 function parseRegimen(clause) {
   const lower = clause.toLowerCase();
-  if (/\b(sos|as needed|when required|zaroorat|bukhar hone par|dard hone par)\b/i.test(lower)) {
+  if (/\b(sos|as needed|when required|when fever|if fever|for fever|zaroorat|bukhar hone par|dard hone par)\b/i.test(lower)) {
     return { regimen: 'SOS', label: 'As Needed (SOS)' };
   }
   const explicitGrid = lower.match(/\b([01])\s*[-/]\s*([01])\s*[-/]\s*([01])\b/);
