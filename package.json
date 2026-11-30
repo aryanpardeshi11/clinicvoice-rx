@@ -1,0 +1,26 @@
+{
+  "name": "clinicvoice-rx",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Voice-first OPD scribe and WhatsApp prescription generator for small-clinic doctors in India.",
+  "type": "module",
+  "scripts": {
+    "dev:client": "vite",
+    "dev:server": "node --watch server/index.js",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "node --test tests/clinicalParser.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.0",
+    "vite": "^6.0.5"
+  }
+}
