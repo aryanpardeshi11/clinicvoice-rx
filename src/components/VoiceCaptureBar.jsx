@@ -24,6 +24,7 @@ export default function VoiceCaptureBar({
   onNotify,
 }) {
   const [isListening, setIsListening] = useState(false);
+  const [wisprReady, setWisprReady] = useState(false);
   const [speechLang, setSpeechLang] = useState('en-IN');
   const [noiseLevel, setNoiseLevel] = useState('quiet'); // 'quiet' | 'moderate' | 'noisy'
   const [noiseBanner, setNoiseBanner] = useState('');
@@ -37,6 +38,8 @@ export default function VoiceCaptureBar({
   const canvasRef = useRef(null);
   const textareaRef = useRef(null);
   const simTimerRef = useRef(null);
+  const wisprTimerRef = useRef(null);
+  const skipAutoParseOnEndRef = useRef(false);
   const transcriptAtStartRef = useRef('');
   const latestTranscriptRef = useRef(transcript);
   latestTranscriptRef.current = transcript;
@@ -49,6 +52,7 @@ export default function VoiceCaptureBar({
     return () => {
       stopListeningCleanup();
       if (simTimerRef.current) clearInterval(simTimerRef.current);
+      if (wisprTimerRef.current) clearTimeout(wisprTimerRef.current);
     };
   }, []);
 
@@ -71,11 +75,7 @@ export default function VoiceCaptureBar({
         textareaRef.current?.focus();
       } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        if (editMode && hasActiveRx) {
-          onVoiceEdit(latestTranscriptRef.current);
-        } else {
-          onParse(latestTranscriptRef.current);
-        }
+        handleParseButtonClick();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -231,6 +231,10 @@ export default function VoiceCaptureBar({
       recognition.onend = () => {
         setIsListening(false);
         stopListeningCleanup();
+        if (skipAutoParseOnEndRef.current) {
+          skipAutoParseOnEndRef.current = false;
+          return;
+        }
         const currentText = latestTranscriptRef.current.trim();
         if (currentText) {
           if (editMode && hasActiveRx) {
@@ -241,6 +245,8 @@ export default function VoiceCaptureBar({
         }
       };
 
+      skipAutoParseOnEndRef.current = false;
+      setWisprReady(false);
       recognitionRef.current = recognition;
       recognition.start();
     } catch {
@@ -250,17 +256,70 @@ export default function VoiceCaptureBar({
     }
   }
 
-  function stopListening() {
+  function stopListening(skipAutoParse = false) {
+    skipAutoParseOnEndRef.current = skipAutoParse;
+    setIsListening(false);
+    stopListeningCleanup();
     if (recognitionRef.current) {
       try {
-        recognitionRef.current.stop();
+        if (skipAutoParse) {
+          recognitionRef.current.abort();
+        } else {
+          recognitionRef.current.stop();
+        }
       } catch {
-        setIsListening(false);
-        stopListeningCleanup();
+        // ignore stop/abort errors
       }
+    }
+  }
+
+  function handleParseButtonClick() {
+    if (wisprTimerRef.current) {
+      clearTimeout(wisprTimerRef.current);
+      wisprTimerRef.current = null;
+    }
+    setWisprReady(false);
+    if (isListening) {
+      stopListening(true);
+    }
+    const text = latestTranscriptRef.current.trim();
+    if (!text) return;
+    if (editMode && hasActiveRx) {
+      onVoiceEdit(text);
     } else {
-      setIsListening(false);
-      stopListeningCleanup();
+      onParse(text);
+    }
+  }
+
+  function activateWisprFlowMode() {
+    if (isListening) {
+      stopListening(true);
+    }
+    setNoiseBanner('');
+    setWisprReady(true);
+    if (textareaRef.current) {
+      textareaRef.current.focus();
+      const len = textareaRef.current.value.length;
+      textareaRef.current.setSelectionRange(len, len);
+    }
+    onNotify?.('Box focused for Wispr Flow — press Ctrl + Win to dictate directly.');
+  }
+
+  function handleTextareaChange(value) {
+    onTranscriptChange(value);
+    if (wisprReady) {
+      if (wisprTimerRef.current) clearTimeout(wisprTimerRef.current);
+      if (value.trim().length >= 16) {
+        wisprTimerRef.current = setTimeout(() => {
+          wisprTimerRef.current = null;
+          setWisprReady(false);
+          if (editMode && hasActiveRx) {
+            onVoiceEdit(value.trim());
+          } else {
+            onParse(value.trim());
+          }
+        }, 1500);
+      }
     }
   }
 
@@ -293,7 +352,7 @@ export default function VoiceCaptureBar({
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={isListening ? stopListening : startListening}
+            onClick={() => (isListening ? stopListening(false) : startListening())}
             className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-[14px] font-semibold transition-all cursor-pointer ${
               isListening
                 ? editMode
@@ -315,6 +374,20 @@ export default function VoiceCaptureBar({
                 <span>{editMode ? 'Speak Delta Edit' : 'Tap to Dictate Visit'}</span>
               </>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={activateWisprFlowMode}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold border transition-colors cursor-pointer ${
+              wisprReady
+                ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#93C5FD] ring-2 ring-[#2563EB]/20'
+                : 'bg-white text-[#111827] border-[#E5E7EB] hover:bg-[#F9FAFB]'
+            }`}
+            title="Focuses the capture box so you can press Ctrl + Win to dictate with Wispr Flow"
+          >
+            <Keyboard className="w-4 h-4 text-[#1D4ED8]" />
+            <span>{wisprReady ? 'Wispr Flow Ready (Press Ctrl+Win)' : 'Wispr Flow (Ctrl+Win)'}</span>
           </button>
 
           {hasActiveRx && (
@@ -402,6 +475,26 @@ export default function VoiceCaptureBar({
         </div>
       </div>
 
+      {/* Wispr Flow Ready Banner */}
+      {wisprReady && (
+        <div className="mt-3 flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-[12.5px] text-[#1E3A8A]">
+          <span>
+            <strong>Wispr Flow capture active:</strong> Press{' '}
+            <kbd className="px-1.5 py-0.5 bg-white border border-[#93C5FD] rounded text-[11px] font-semibold">
+              Ctrl + Win
+            </kbd>{' '}
+            now and speak naturally—it will auto-parse once Wispr Flow finishes inserting text.
+          </span>
+          <button
+            type="button"
+            onClick={() => setWisprReady(false)}
+            className="text-[11px] font-medium underline shrink-0 cursor-pointer"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
       {/* Noise / Fallback Banner */}
       {(noiseBanner || !speechSupported) && (
         <div className="mt-3 flex items-start justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-[12.5px] text-[#92400E]">
@@ -430,7 +523,7 @@ export default function VoiceCaptureBar({
           ref={textareaRef}
           rows={3}
           value={transcript}
-          onChange={(e) => onTranscriptChange(e.target.value)}
+          onChange={(e) => handleTextareaChange(e.target.value)}
           placeholder={
             editMode
               ? 'Speak or dictate a change — e.g., "Change Azithral to 5 days and add Pan-D empty stomach subah"'
@@ -457,7 +550,7 @@ export default function VoiceCaptureBar({
           <button
             type="button"
             disabled={!transcript.trim() || isParsing || isSimulating}
-            onClick={() => (editMode && hasActiveRx ? onVoiceEdit(transcript) : onParse(transcript))}
+            onClick={handleParseButtonClick}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-semibold text-white transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
               editMode
                 ? 'bg-[#047857] hover:bg-[#065F46]'
