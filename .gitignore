@@ -4,5 +4,6 @@ dist
 .vercel
 /data/
 *.log
+*.mp4
 
 .vercel
