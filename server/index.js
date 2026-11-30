@@ -9,7 +9,7 @@ import { parseWithOptionalLLM, editWithOptionalLLM } from './llmParser.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const DATA_DIR = path.join(ROOT_DIR, 'data');
+const DATA_DIR = process.env.VERCEL ? '/tmp/clinicvoice-data' : path.join(ROOT_DIR, 'data');
 const VISITS_FILE = path.join(DATA_DIR, 'visits.json');
 
 const DEFAULT_VISITS = [
@@ -203,14 +203,18 @@ app.delete('/api/visits/:id', (req, res) => {
 });
 
 const distDir = path.join(ROOT_DIR, 'dist');
-if (fs.existsSync(distDir)) {
+if (!process.env.VERCEL && fs.existsSync(distDir)) {
   app.use(express.static(distDir));
   app.get('*', (_req, res) => {
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }
 
-const PORT = Number(process.env.PORT) || 3000;
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`ClinicVoice Rx listening on http://0.0.0.0:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  const PORT = Number(process.env.PORT) || 3000;
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`ClinicVoice Rx listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+export default app;
